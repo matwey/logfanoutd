@@ -232,16 +232,24 @@ static int handle_file(struct MHD_Connection *connection, struct vpath* pvpath) 
 	int fd;
 	struct range_set rs;
 
-	fd = open(pvpath->ppath, O_RDONLY);
+	struct stat st;
+
+	// O_NONBLOCK prevents a FIFO from blocking the single-threaded server in open()
+	fd = open(pvpath->ppath, O_RDONLY | O_NONBLOCK | O_NOCTTY);
 	if(fd < 0) {
 		return handle_error(connection, MHD_HTTP_INTERNAL_SERVER_ERROR);
+	}
+	// Only serve regular files (not FIFOs, devices, sockets)
+	if(fstat(fd, &st) < 0 || !S_ISREG(st.st_mode)) {
+		close(fd);
+		return handle_error(connection, MHD_HTTP_FORBIDDEN);
 	}
 
 	get_header_range(connection, &rs);
 	if(rs.type == range_unknown) {
-		return handle_file_full(connection, fd, pvpath->stat.st_size);
+		return handle_file_full(connection, fd, st.st_size);
 	}
-	return handle_file_range(connection, fd, pvpath->stat.st_size, &rs);
+	return handle_file_range(connection, fd, st.st_size, &rs);
 }
 
 #if MHD_VERSION < 0x00097100
